@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Layout, Tabs, Statistic, Row, Col, Card, Tag, Button, Input, Table, Drawer, Descriptions, Space, Progress, Select, Alert, Badge } from 'antd'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, AreaChart, Area, PieChart, Pie, Cell, Legend } from 'recharts'
 import { useTaskStore } from '../store/tasks'
@@ -34,6 +34,21 @@ export default function Dashboard() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [slaFilter, setSlaFilter] = useState<SlaStatus | 'all'>('all')
+  const [activeTab, setActiveTab] = useState('metrics')
+  const slaTableRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (activeTab === 'sla' && slaFilter === 'overdue' && slaTableRef.current) {
+      setTimeout(() => {
+        slaTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 100)
+    }
+  }, [activeTab, slaFilter])
+
+  const handleGoToSlaOverdue = () => {
+    setSlaFilter('overdue')
+    setActiveTab('sla')
+  }
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -222,10 +237,9 @@ export default function Dashboard() {
             showIcon
             style={{ marginBottom: 16 }}
             action={
-              <Button size="small" danger type="primary" onClick={() => {
-                const tabs = document.querySelector('.ant-tabs-nav')
-                if (tabs) tabs.querySelectorAll('.ant-tabs-tab')[3]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-              }}>查看SLA看板</Button>
+              <Button size="small" danger type="primary" onClick={handleGoToSlaOverdue}>
+                查看SLA看板
+              </Button>
             }
           />
         )}
@@ -243,7 +257,7 @@ export default function Dashboard() {
           /></Card></Col>
         </Row>
 
-        <Tabs items={[
+        <Tabs activeKey={activeTab} onChange={setActiveTab} items={[
           { key: 'metrics', label: '监控指标', children: (
             <Row gutter={16}>
               <Col span={12}>
@@ -367,6 +381,7 @@ export default function Dashboard() {
                 </Col>
               </Row>
               <Card
+                ref={slaTableRef}
                 title="SLA任务清单（按剩余时间排序）"
                 extra={
                   <Select
