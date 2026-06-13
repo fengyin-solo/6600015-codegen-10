@@ -1,5 +1,7 @@
 export type TaskStatus = 'pending' | 'running' | 'success' | 'failed' | 'retry'
 export type NodeType = 'scheduler' | 'worker'
+export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent'
+export type SlaStatus = 'on_time' | 'warning' | 'overdue'
 
 export interface Task {
   id: string
@@ -13,6 +15,8 @@ export interface Task {
   maxRetries: number
   duration?: number
   logs: string[]
+  slaDeadline: number
+  priority: TaskPriority
 }
 
 export interface ClusterNode {

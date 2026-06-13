@@ -1,5 +1,38 @@
 import { create } from 'zustand'
-import type { Task, ClusterNode, MetricsSnapshot, TaskStatus } from '../types'
+import type { Task, ClusterNode, MetricsSnapshot, TaskStatus, TaskPriority, SlaStatus } from '../types'
+
+const PRIORITY_SLA_MINUTES: Record<TaskPriority, number> = {
+  low: 120,
+  medium: 60,
+  high: 30,
+  urgent: 10,
+}
+
+const WARNING_THRESHOLD_MINUTES = 10
+
+export function getSlaStatus(task: Task, now: number = Date.now()): SlaStatus {
+  if (task.status === 'success' || task.status === 'failed') return 'on_time'
+  const remaining = task.slaDeadline - now
+  if (remaining < 0) return 'overdue'
+  if (remaining < WARNING_THRESHOLD_MINUTES * 60 * 1000) return 'warning'
+  return 'on_time'
+}
+
+export function formatTimeRemaining(ms: number): string {
+  const absMs = Math.abs(ms)
+  const totalSeconds = Math.floor(absMs / 1000)
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  const sign = ms < 0 ? '-' : ''
+  if (hours > 0) return `${sign}${hours}h${minutes}m`
+  if (minutes > 0) return `${sign}${minutes}m${seconds}s`
+  return `${sign}${seconds}s`
+}
+
+export function getSlaTimeRemaining(task: Task, now: number = Date.now()): number {
+  return task.slaDeadline - now
+}
 
 // Mock data generators
 function mockNodes(): ClusterNode[] {
@@ -17,22 +50,30 @@ function mockNodes(): ClusterNode[] {
 
 function mockTasks(nodes: ClusterNode[]): Task[] {
   const names = ['data_sync', 'email_batch', 'report_gen', 'cache_warm', 'log_rotate', 'db_backup', 'index_rebuild', 'health_check']
+  const priorities: TaskPriority[] = ['low', 'medium', 'high', 'urgent']
   return Array.from({ length: 12 }, (_, i) => {
     const status: TaskStatus[] = ['pending', 'running', 'success', 'failed']
     const s = status[Math.floor(Math.random() * 4)]
     const node = nodes[Math.floor(Math.random() * nodes.length)]
+    const priority = priorities[Math.floor(Math.random() * priorities.length)]
+    const createdAt = Date.now() - Math.floor(Math.random() * 600000)
+    const slaMinutes = PRIORITY_SLA_MINUTES[priority]
+    const adjustedSla = Math.random() > 0.6 ? (slaMinutes * 0.3) : slaMinutes
+    const slaDeadline = createdAt + Math.floor(adjustedSla * 60 * 1000)
     return {
       id: `task-${1000 + i}`,
       name: names[i % names.length],
       status: s,
       node: node.name,
-      createdAt: Date.now() - Math.floor(Math.random() * 600000),
+      createdAt,
       startedAt: s !== 'pending' ? Date.now() - Math.floor(Math.random() * 300000) : undefined,
       completedAt: (s === 'success' || s === 'failed') ? Date.now() - Math.floor(Math.random() * 60000) : undefined,
       retries: s === 'failed' ? Math.floor(Math.random() * 3) : 0,
       maxRetries: 3,
       duration: s === 'success' ? 1000 + Math.floor(Math.random() * 30000) : undefined,
       logs: [`[INFO] Task ${names[i % names.length]} started`, `[INFO] Processing on ${node.name}`],
+      slaDeadline,
+      priority,
     }
   })
 }
@@ -44,7 +85,7 @@ interface TaskStore {
   nodes: ClusterNode[]
   metrics: MetricsSnapshot[]
   selectedTask: Task | null
-  addTask: (name: string) => void
+  addTask: (name: string, priority?: TaskPriority) => void
   retryTask: (id: string) => void
   cancelTask: (id: string) => void
   selectTask: (t: Task | null) => void
@@ -64,12 +105,17 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
     nodeCount: 5,
   })),
   selectedTask: null,
-  addTask: (name) => {
+  addTask: (name, priority: TaskPriority = 'medium') => {
+    const createdAt = Date.now()
+    const slaDeadline = createdAt + PRIORITY_SLA_MINUTES[priority] * 60 * 1000
     const task: Task = {
       id: `task-${Date.now()}`,
       name, status: 'pending',
       node: get().nodes[Math.floor(Math.random() * get().nodes.length)].name,
-      createdAt: Date.now(), retries: 0, maxRetries: 3, logs: [`[INFO] Task ${name} queued`],
+      createdAt, retries: 0, maxRetries: 3,
+      logs: [`[INFO] Task ${name} queued`, `[INFO] Priority: ${priority}`, `[INFO] SLA: ${PRIORITY_SLA_MINUTES[priority]}分钟`],
+      slaDeadline,
+      priority,
     }
     set({ tasks: [task, ...get().tasks] })
   },
